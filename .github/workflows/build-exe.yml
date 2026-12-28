@@ -1,0 +1,66 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Build EXE with PyInstaller
+        shell: pwsh
+        env:
+          PYTHONPATH: src
+        run: |
+          @'
+          import runpy
+          runpy.run_module("kaspersky_toolbox", run_name="__main__")
+          '@ | Set-Content -Encoding UTF8 _entry.py
+
+          $pyiArgs = @(
+            "run", "--with", "pyinstaller",
+            "pyinstaller",
+            "--onefile",
+            "--noconsole",
+            "--clean",
+            "--name", "KasperskyToolbox",
+            "--icon", "src/kaspersky_toolbox/k.ico",
+            "--paths", "src",
+            "--collect-all", "kaspersky_toolbox",
+            "--add-data", "src/kaspersky_toolbox/act.vbs;kaspersky_toolbox",
+            "--add-data", "src/kaspersky_toolbox/k.ico;kaspersky_toolbox",
+            "_entry.py"
+          )
+          & uv @pyiArgs
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: KasperskyToolbox-windows
+          path: dist/KasperskyToolbox.exe
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/KasperskyToolbox.exe
